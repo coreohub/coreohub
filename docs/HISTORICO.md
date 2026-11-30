@@ -4,8 +4,9 @@ Movido do CLAUDE.md em 2026-09-24 para reduzir o custo fixo de contexto. Texto o
 
 Cronológico inverso. Detalhes individuais em `memory/`.
 
-### 2026-11-30 — Search Console: vídeo, eventos e HTML dos bots ✅ em produção (ec99b00); falta "Validar a correção"
+### 2026-11-30 — Search Console: vídeo, eventos e HTML dos bots ✅ em produção (ec99b00); validações iniciadas no GSC
 
+- **Validação (30/11):** pedida em `app.coreohub.com` e no domínio `coreohub.com` para vídeo (fuso e datetime inválido) e eventos (organizer). Aguardando o resultado do Google. Não validados: performer, offers, validFrom e indexação de vídeo.
 - **E-mail de 29/11 (vídeo):** `uploadDate` sem hora/fuso. Agora `2026-08-19T10:35:38-07:00` (data do YouTube). O `VideoObject` saiu do `index.html` (casca de todas as rotas, por isso 11 páginas tinham "vídeo não está em uma página de exibição") e passou para a `LandingPage`.
 - **Eventos (8 itens sem offers/performer/organizer):** vinham da lista JSON-LD de `/festivais`. Ganhou `organizer` e, só com ingresso à venda, `offers`. `performer` não foi inventado.
 - **Regressão de 13/11:** o pré-render gera arquivo estático por rota, que passa na frente dos rewrites de bot do `vercel.json`: `/festivais` perdia os links de eventos e as páginas de marketing repetiam o JSON-LD da home. Agora o middleware reescreve os bots (menos Googlebot) e o pré-render deixa só Organization/Person/WebSite fora da home.
