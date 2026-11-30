@@ -4,7 +4,7 @@ Movido do CLAUDE.md em 2026-09-24 para reduzir o custo fixo de contexto. Texto o
 
 Cronológico inverso. Detalhes individuais em `memory/`.
 
-### 2026-11-30 — Search Console: vídeo, eventos e HTML dos bots 🟡 na dev, falta main
+### 2026-11-30 — Search Console: vídeo, eventos e HTML dos bots ✅ em produção (ec99b00); falta "Validar a correção"
 
 - **E-mail de 29/11 (vídeo):** `uploadDate` sem hora/fuso. Agora `2026-08-19T10:35:38-07:00` (data do YouTube). O `VideoObject` saiu do `index.html` (casca de todas as rotas, por isso 11 páginas tinham "vídeo não está em uma página de exibição") e passou para a `LandingPage`.
 - **Eventos (8 itens sem offers/performer/organizer):** vinham da lista JSON-LD de `/festivais`. Ganhou `organizer` e, só com ingresso à venda, `offers`. `performer` não foi inventado.
