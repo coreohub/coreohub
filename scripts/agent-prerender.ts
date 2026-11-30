@@ -22,10 +22,22 @@ export function injectRoot(shell: string, bodyHtml: string): string {
   return shell.replace('<div id="root"></div>', `<div id="root"><div data-prerender style="${HIDDEN}">${bodyHtml}</div></div>`);
 }
 
+// O JSON-LD do index.html descreve a home (FAQ, software). Nas outras páginas de marketing fica só a
+// identidade da empresa: o React já injeta o JSON-LD próprio de cada uma, e repetir o FAQPage duplicaria.
+const SITEWIDE_TYPES = ['Organization', 'Person', 'WebSite'];
+
+function sitewideJsonLd(shell: string): string {
+  return shell.replace(/(<script type="application\/ld\+json">)([\s\S]*?)(<\/script>)/, (_m, open, json, close) => {
+    const ld = JSON.parse(json);
+    ld['@graph'] = ld['@graph'].filter((n: { '@type': string }) => SITEWIDE_TYPES.includes(n['@type']));
+    return `${open}${JSON.stringify(ld).replace(/</g, '\\u003c')}${close}`;
+  });
+}
+
 export function retargetHead(shell: string, meta: { path: string; title: string; description: string; metaDescription?: string }): string {
   const url = `https://coreohub.com${meta.path}`;
   const desc = escHtml(meta.metaDescription ?? meta.description);
-  return shell
+  return sitewideJsonLd(shell)
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${escHtml(meta.title)}</title>`)
     .replace(/(<meta name="description" content=")[^"]*(")/, `$1${desc}$2`)
     .replace(/(<link rel="canonical" href=")[^"]*(")/, `$1${url}$2`)

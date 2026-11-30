@@ -42,12 +42,12 @@ const LandingGoverno: React.FC = () => {
 
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
-    canonical.href = 'https://www.coreohub.com/governo';
+    canonical.href = 'https://coreohub.com/governo';
 
     return () => {
       document.title = prevTitle;
       if (prevDesc !== null) setMeta('description', prevDesc);
-      canonical!.href = 'https://www.coreohub.com/';
+      canonical!.href = 'https://coreohub.com/';
     };
   }, []);
 

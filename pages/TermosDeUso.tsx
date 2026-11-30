@@ -25,7 +25,7 @@ const TermosDeUso: React.FC = () => {
     return () => {
       document.title = prevTitle;
       if (prevDesc !== null) setMeta('description', prevDesc);
-      canonical!.href = 'https://www.coreohub.com/';
+      canonical!.href = 'https://coreohub.com/';
     };
   }, []);
 

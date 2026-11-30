@@ -54,6 +54,20 @@ const HOME_FAQ_ITEMS = [
   },
 ];
 
+// Vídeo da home: o dado estruturado vive aqui (e não no index.html, que é a casca de todas as rotas) pra o
+// Google não anunciar o vídeo em páginas que não o têm. api/og-marketing.ts repete o objeto pros bots
+// (tests/marketing-faq-parity.test.ts quebra se divergir). uploadDate = data real do YouTube, com fuso.
+const HOME_VIDEO_JSONLD = {
+  '@context': 'https://schema.org',
+  '@type': 'VideoObject',
+  name: 'CoreoHub em 3 minutos',
+  description: 'Do regulamento em PDF ao certificado com QR Code — veja o festival inteiro rodando dentro da plataforma, sem planilha e sem apagar incêndio.',
+  thumbnailUrl: 'https://img.youtube.com/vi/bLqI7Icm_eI/hqdefault.jpg',
+  uploadDate: '2026-08-19T10:35:38-07:00',
+  embedUrl: 'https://www.youtube.com/embed/bLqI7Icm_eI',
+  publisher: { '@id': 'https://coreohub.com/#organization' },
+};
+
 const ctaPrimaryCls = 'group relative px-8 py-5 bg-[#ff0068] text-white rounded-2xl font-black text-sm uppercase tracking-widest shadow-[0_20px_60px_rgba(255,0,104,0.35)] hover:scale-[1.02] active:scale-[0.98] transition-transform';
 const ctaSecondaryCls = 'inline-flex items-center justify-center gap-2 px-8 py-5 border border-white/20 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-white/5 transition-colors';
 const LandingPage = () => {
@@ -234,6 +248,7 @@ const LandingPage = () => {
       </section>
 
       {/* ─── 1.5. VÍDEO INSTITUCIONAL ──────────────────────────────────────────────── */}
+      <script type="application/ld+json">{JSON.stringify(HOME_VIDEO_JSONLD)}</script>
       <section className="px-6 py-20 lg:py-28 border-t border-white/5">
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
           <div>

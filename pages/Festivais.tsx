@@ -22,6 +22,25 @@ const MESES = [
   'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
 ];
 
+// Menor preço de ingresso à venda. null = não vende ingresso; 0 = vende, mas sem preço definido.
+const minTicketPrice = (e: Event): number | null => {
+  const all: any[] = (e as any).__all ?? [e];
+  const sellingEvs = all.filter(ev => ev.audience_sales_enabled === true && ev.politica_ingressos === 'INTERNO');
+  const todayBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  // Mapa com zonas: o "a partir de" é o menor preço entre as zonas, não o preço-base.
+  const tipos: number[] = sellingEvs.flatMap(ev => {
+    const list: any[] = Array.isArray(ev.ingressos_config) ? ev.ingressos_config : [];
+    const zones = ev.seat_map_enabled && Array.isArray(ev.seat_zones) ? ev.seat_zones : [];
+    return list.flatMap((t: any, i: number) => {
+      if (!t?.nome) return [];
+      return [zones.length > 0 ? priceRangeForType(t, i, zones, todayBR, { includeBase: false }).min || precoVigente(t) : precoVigente(t)];
+    });
+  });
+  if (sellingEvs.length === 0 || tipos.length === 0) return null;
+  const prices = tipos.filter((n: number) => n > 0);
+  return prices.length ? Math.min(...prices) : 0;
+};
+
 const Festivais = () => {
   const navigate = useNavigate();
   const [events, setEvents] = useState<Event[]>([]);
@@ -45,15 +64,15 @@ const Festivais = () => {
     };
     const prevDesc = setMeta('description', 'Descubra festivais e mostras de dança com inscrições abertas em todo o Brasil. Filtre por estado e mês e inscreva sua coreografia.');
 
-    // Este componente renderiza em 2 pontos de montagem — raiz (coreohub.com/
-    // www.coreohub.com, desde 2026-08-23) e /festivais (qualquer domínio,
+    // Este componente renderiza em 2 pontos de montagem — raiz (coreohub.com/,
+    // desde 2026-08-23) e /festivais (qualquer domínio,
     // inclusive app.coreohub.com como fallback de compat). Canonical precisa
     // refletir o path real de cada um, senão a raiz aponta pra /festivais
     // como "versão oficial" mesmo quando é ela mesma que está sendo servida.
     const canonicalPath = window.location.pathname === '/' ? '/' : '/festivais';
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
-    canonical.href = `https://www.coreohub.com${canonicalPath}`;
+    canonical.href = `https://coreohub.com${canonicalPath}`;
 
     return () => {
       document.title = prevTitle;
@@ -74,7 +93,10 @@ const Festivais = () => {
     script.text = JSON.stringify({
       '@context': 'https://schema.org',
       '@type': 'ItemList',
-      itemListElement: events.map((e, idx) => ({
+      itemListElement: events.map((e, idx) => {
+        const preco = minTicketPrice(e);
+        const url = `https://app.coreohub.com/evento/${e.slug ?? e.id}`;
+        return {
         '@type': 'ListItem',
         position: idx + 1,
         item: {
@@ -98,9 +120,14 @@ const Festivais = () => {
           },
           image: e.cover_url || undefined,
           description: (e.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || undefined,
-          url: `https://app.coreohub.com/evento/${e.slug ?? e.id}`,
+          url,
+          // Mesmo organizador que o HTML do evento declara (api/og.ts).
+          organizer: { '@type': 'Organization', name: 'CoreoHub', url: 'https://coreohub.com' },
+          // Só com ingresso à venda: taxa de inscrição não é ingresso.
+          ...(preco ? { offers: { '@type': 'Offer', price: preco.toFixed(2), priceCurrency: 'BRL', availability: 'https://schema.org/InStock', url } } : {}),
         },
-      })),
+        };
+      }),
     });
     document.head.appendChild(script);
     return () => { script.remove(); };
@@ -220,22 +247,10 @@ const Festivais = () => {
   // mostrar "Inscrições em breve" — o público quer saber que dá pra comprar.
   // null = sem venda de ingresso (mantém o texto de inscrição de sempre).
   const ticketLabel = (e: Event): string | null => {
-    const all: any[] = (e as any).__all ?? [e];
-    const sellingEvs = all.filter(ev => ev.audience_sales_enabled === true && ev.politica_ingressos === 'INTERNO');
-    const todayBR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
-    // Mapa com zonas: o "a partir de" é o menor preço entre as zonas, não o preço-base.
-    const tipos: number[] = sellingEvs.flatMap(ev => {
-      const list: any[] = Array.isArray(ev.ingressos_config) ? ev.ingressos_config : [];
-      const zones = ev.seat_map_enabled && Array.isArray(ev.seat_zones) ? ev.seat_zones : [];
-      return list.flatMap((t: any, i: number) => {
-        if (!t?.nome) return [];
-        return [zones.length > 0 ? priceRangeForType(t, i, zones, todayBR, { includeBase: false }).min || precoVigente(t) : precoVigente(t)];
-      });
-    });
-    if (sellingEvs.length === 0 || tipos.length === 0) return null;
-    const prices = tipos.filter((n: number) => n > 0);
-    if (!prices.length) return 'Ingressos disponíveis';
-    return `Ingressos a partir de R$ ${Math.min(...prices).toFixed(2)}`;
+    const min = minTicketPrice(e);
+    if (min === null) return null;
+    if (min === 0) return 'Ingressos disponíveis';
+    return `Ingressos a partir de R$ ${min.toFixed(2)}`;
   };
 
   const formatDateRange = (start?: string, end?: string) => {

@@ -185,8 +185,8 @@ export type PageMeta = {
   bullets?: string[];
 };
 
-// JSON-LD da home (Organization, Person, WebSite, SoftwareApplication, VideoObject, FAQPage). Cópia EXATA do bloco
-// do index.html: bots de IA recebem este HTML e não o index.html. tests/marketing-faq-parity.test.ts garante que
+// JSON-LD da home (Organization, Person, WebSite, SoftwareApplication, VideoObject, FAQPage). Cópia do bloco
+// do index.html (mais o VideoObject, que lá vem da LandingPage): bots de IA recebem este HTML. tests/marketing-faq-parity.test.ts garante que
 // as duas cópias não divergem; ao mudar um, mude o outro.
 const HOME_JSONLD: Record<string, any> = {
   "@context": "https://schema.org",
@@ -304,7 +304,7 @@ const HOME_JSONLD: Record<string, any> = {
       "name": "CoreoHub em 3 minutos",
       "description": "Do regulamento em PDF ao certificado com QR Code — veja o festival inteiro rodando dentro da plataforma, sem planilha e sem apagar incêndio.",
       "thumbnailUrl": "https://img.youtube.com/vi/bLqI7Icm_eI/hqdefault.jpg",
-      "uploadDate": "2026-08-19",
+      "uploadDate": "2026-08-19T10:35:38-07:00",
       "embedUrl": "https://www.youtube.com/embed/bLqI7Icm_eI",
       "publisher": {
         "@id": "https://coreohub.com/#organization"

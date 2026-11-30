@@ -87,6 +87,12 @@ describe('HTML bruto com conteúdo (sem JavaScript)', () => {
     expect(out).toContain('<title>Sobre a CoreoHub');
     expect(out).toContain('type="module" src="./index.tsx"');
   });
+
+  it('fora da home o JSON-LD fica só com a identidade da empresa (sem vídeo nem FAQ repetidos)', () => {
+    const out = retargetHead(readFileSync('index.html', 'utf-8'), PAGES.planos);
+    const ld = JSON.parse(out.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]);
+    expect(ld['@graph'].map((n: any) => n['@type'])).toEqual(['Organization', 'Person', 'WebSite']);
+  });
 });
 
 describe('páginas de confiança e llms.txt', () => {

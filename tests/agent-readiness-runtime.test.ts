@@ -44,6 +44,23 @@ describe('middleware: Markdown por Accept', () => {
   });
 });
 
+describe('middleware: HTML dos bots nas páginas de marketing', () => {
+  const bot = { 'user-agent': 'Mozilla/5.0 (compatible; GPTBot/1.2)' };
+  const google = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' };
+
+  it('bot recebe api/og-marketing em /festivais e /planos (o arquivo estático não passa na frente)', () => {
+    expect(rewriteOf(mw('/festivais', bot))).toContain('/api/og-marketing?page=festivais');
+    expect(rewriteOf(mw('/planos/', bot, 'app.coreohub.com'))).toContain('/api/og-marketing?page=planos');
+    expect(rewriteOf(mw('/', bot, 'coreohub.com'))).toContain('/api/og-marketing?page=home');
+  });
+
+  it('Googlebot, navegador e a raiz do app não são reescritos', () => {
+    expect(rewriteOf(mw('/festivais', google))).toBeNull();
+    expect(rewriteOf(mw('/festivais'))).toBeNull();
+    expect(rewriteOf(mw('/', bot, 'app.coreohub.com'))).toBeNull();
+  });
+});
+
 describe('api/md e api/not-found', () => {
   it('página existente: 200, text/markdown, Vary: Accept, corpo com links', () => {
     const r = run(mdHandler, { page: 'home' });

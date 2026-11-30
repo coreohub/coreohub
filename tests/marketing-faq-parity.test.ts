@@ -87,7 +87,15 @@ describe('api/og-marketing — FAQ e JSON-LD espelham as páginas', () => {
     expect(m).not.toBeNull();
     const fromIndex = JSON.parse(m![1]);
     const html = await render('home');
-    expect(jsonLdOf(html)).toEqual(fromIndex);
+    // O VideoObject fica fora do index.html (casca de todas as rotas): vem da LandingPage e do HTML dos bots.
+    const botLd = jsonLdOf(html);
+    const video = botLd['@graph'].find((n: any) => n['@type'] === 'VideoObject');
+    expect({ ...botLd, '@graph': botLd['@graph'].filter((n: any) => n !== video) }).toEqual(fromIndex);
+    const landing = readFileSync('pages/LandingPage.tsx', 'utf-8');
+    for (const key of ['name', 'description', 'thumbnailUrl', 'uploadDate', 'embedUrl']) {
+      expect(landing).toContain(`${key}: '${video[key]}'`);
+    }
+    expect(video.uploadDate).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
     const faq = fromIndex['@graph'].find((n: any) => n['@type'] === 'FAQPage').mainEntity;
     // a FAQ visível na home é a mesma que vai no JSON-LD
     expect(faq.map((x: any) => x.name)).toEqual(HOME_FAQ_ITEMS.map(i => i.q));
