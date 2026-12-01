@@ -18,6 +18,8 @@ import ProducerBalanceCard from '../components/ProducerBalanceCard';
 import DemoOnboardingCard from '../components/DemoOnboardingCard';
 import EventPickerSheet from '../components/EventPickerSheet';
 import SessionSalesTable from '../components/SessionSalesTable';
+import DailySalesChart from '../components/DailySalesChart';
+import { salesByDay, type DailyTicket } from '../utils/dailySales';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import { salesBySession, totalSessionSales, type SessionSalesRow } from '../utils/sessionSales';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
@@ -167,6 +169,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
   /* ── Edition selector ── */
   const [allEvents, setAllEvents] = useState<{ id: string; name: string; slug?: string; is_public?: boolean; edition_year?: number; start_date?: string; event_time?: string | null; formacoes_config?: any[]; is_demo?: boolean; event_type?: string; setup_fee_paid_at?: string | null; setup_fee_grandfathered?: boolean; setup_fee_tier_chave?: string | null; billing_plan?: string | null; session_group_id?: string | null; session_label?: string | null }[]>([]);
   const [sessionSales, setSessionSales] = useState<SessionSalesRow[]>([]);
+  const [showTickets, setShowTickets] = useState<DailyTicket[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [asaasConnected, setAsaasConnected] = useState(false);
   // Taxa de ativação de evento gratuito (Modelo B, 2026-08-02) — ver bloco
@@ -222,17 +225,21 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
   const showSessionIds = showSessions.map(e => e.id).join(',');
 
   useEffect(() => {
-    if (!showSessionIds) { setSessionSales([]); return; }
+    if (!showSessionIds) { setSessionSales([]); setShowTickets([]); return; }
     let cancelled = false;
     const ids = showSessionIds.split(',');
     fetchAllRows<any>((from, to) => supabase.from('audience_tickets')
-      .select('event_id, preco, producer_amount, status_pagamento, check_in_status')
+      .select('event_id, preco, producer_amount, status_pagamento, check_in_status, paid_at, created_at')
       .in('event_id', ids).order('id').range(from, to))
-      .then(rows => { if (!cancelled) setSessionSales(salesBySession(showSessions, rows)); })
-      .catch(e => { console.error('[ProducerDashboard] vendas por sessão:', e?.message ?? e); if (!cancelled) setSessionSales([]); });
+      .then(rows => { if (!cancelled) { setSessionSales(salesBySession(showSessions, rows)); setShowTickets(rows); } })
+      .catch(e => { console.error('[ProducerDashboard] vendas por sessão:', e?.message ?? e); if (!cancelled) { setSessionSales([]); setShowTickets([]); } });
     return () => { cancelled = true; };
   }, [showSessionIds]);
   const showTotals = useMemo(() => totalSessionSales(sessionSales), [sessionSales]);
+  const dailySales = useMemo(() => {
+    const lastEventDay = showSessions.map(e => e.start_date ?? '').sort().pop();
+    return salesByDay(showTickets, lastEventDay);
+  }, [showTickets, showSessions]);
 
   /* ── Verifica se o evento tem inscrição paga (precisa de Asaas) ── */
   const eventNeedsAsaas = useMemo(() => {
@@ -657,7 +664,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
         </div>
       )}
 
-      {/* Receita mensal */}
+      {/* Espetáculo: vendas por dia. Festival: receita mensal. */}
       {!loading && (
         <div className="bg-white dark:bg-white/5 border border-slate-200 dark:border-white/5 rounded-3xl overflow-hidden">
           <div className="p-6 border-b border-slate-200 dark:border-white/5 flex justify-between items-center gap-4 flex-wrap">
@@ -666,8 +673,8 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
                 <BarChart3 size={16} />
               </div>
               <div>
-                <h2 className="text-sm font-black uppercase text-slate-900 dark:text-white tracking-tight italic">Receita Mensal</h2>
-                <p className="text-[10px] text-slate-500">{isShow ? 'Pagamentos aprovados de todas as sessões' : 'Consolidado de pagamentos aprovados deste evento'}</p>
+                <h2 className="text-sm font-black uppercase text-slate-900 dark:text-white tracking-tight italic">{isShow ? 'Vendas por dia' : 'Receita Mensal'}</h2>
+                <p className="text-[10px] text-slate-500">{isShow ? 'Ingressos pagos de todas as sessões, sem taxas' : 'Consolidado de pagamentos aprovados deste evento'}</p>
               </div>
             </div>
             <button
@@ -679,7 +686,9 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
             </button>
           </div>
           <div className="p-6">
-            {monthlyRevenue.length === 0 ? (
+            {isShow ? (
+              <DailySalesChart rows={dailySales} />
+            ) : monthlyRevenue.length === 0 ? (
               <p className="text-center py-10 text-[10px] text-slate-400 uppercase font-black">Sem pagamentos aprovados ainda</p>
             ) : (
               <div className="h-64">
