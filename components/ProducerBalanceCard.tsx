@@ -113,8 +113,8 @@ function fmtReleaseDay(ts: number): string {
  * Fluxo lido da esquerda pra direita: A LIBERAR → DISPONÍVEL → TRANSFERIDO.
  *  - A liberar:   dentro da janela de segurança (D+7) ou repasse interno da
  *                 CoreoHub ainda a caminho.
- *  - Disponível:  passou da janela; sai no PIX na transferência automática da
- *                 madrugada ou na hora, pelo botão.
+ *  - Disponível:  passou da janela; sai no PIX na transferência automática das
+ *                 10h (Brasília) ou na hora, pelo botão.
  *  - Transferido: o que já foi enviado ao PIX do produtor.
  * O botão principal manda só o disponível (sem risco de estorno); antecipar o
  * que ainda está a liberar é uma ação secundária, com o aviso de risco.
@@ -538,7 +538,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
             <p className={stepValue}>{fmtBRL(disponivel)}</p>
             <p className={`${stepNote} mt-2`}>
               {disponivel > 0
-                ? 'Já passou dos 7 dias de segurança. Sai no seu PIX sozinho na madrugada (00h), ou agora pelo botão abaixo.'
+                ? 'Já passou dos 7 dias de segurança. Sai no seu PIX sozinho às 10h (horário de Brasília), ou agora pelo botão abaixo.'
                 : 'Nada disponível agora.'}
             </p>
           </div>

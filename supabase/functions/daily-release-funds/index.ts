@@ -1,4 +1,4 @@
-// Cron diário (00:00 BRT / 03:00 UTC) — libera o saldo retido na subconta
+// Cron diário (10:00 BRT / 13:00 UTC; diurno por causa do limite Pix noturno) — libera o saldo retido na subconta
 // dos produtores cujas comissões já passaram da janela D+7.
 //
 // Settlement period D+7 — substitui o auto-saque imediato do webhook.
@@ -9,7 +9,7 @@
 // Best-effort: falha de 1 produtor NUNCA bloqueia os demais. Comissões
 // que falham (sem saldo, sem PIX, KYC pendente) ficam pra próximo ciclo.
 //
-// Trigger: pg_cron `SELECT cron.schedule('daily-release-funds', '0 3 * * *',
+// Trigger: pg_cron `SELECT cron.schedule('daily-release-funds', '0 13 * * *',
 //   $$SELECT net.http_post(url:='https://<proj>.supabase.co/functions/v1/daily-release-funds',
 //     headers:='{"Authorization":"Bearer <service-role>"}'::jsonb)$$);`
 // Manual run pra debug: POST direto com service-role.

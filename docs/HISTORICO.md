@@ -1286,6 +1286,13 @@ MFA TOTP via Supabase Auth pro `/super-admin`. CAPI server-side Meta + GA4 MP, v
 BaaS aprovado, secrets prod configurados, webhook ativo, primeira subconta criada (Hemer KYC APPROVED). Pix nativo + boleto + cartão funcionando. Migrou 100% de Mercado Pago (legacy MP removido).
 
 
+## 2026-12-01 — Repasse automático travado pelo limite Pix noturno
+
+- `daily-release-funds` rodava às 00h BRT e a Asaas recusava o Pix da New Ritmo (Level Up): "limite Pix noturno por transação R$ 3.500,00". Recusado toda noite de 23/11 a 01/12 (último valor R$ 13.017,10).
+- Horário mudado em produção para 10h BRT (13:00 UTC), migration `20261201_daily_release_funds_horario_diurno.sql`. Primeira execução no novo horário: 02/12.
+- **Não confirmado:** limite diurno por transação da subconta. Conferir `payout_attempts` após a execução de 02/12.
+- `release-low-value-transfers` segue às 03:00 UTC.
+
 ## 2026-11-16 — Auditoria Lote 2: auth das edges e sessão assinada do jurado
 - Deployadas (plataforma com venda lenta, sem reserva pendente): `process-video-refund` (só dono do evento, super admin ou service_role), `notify-vote-stage` (só repassa o `live_registration_id` atual; segue `--no-verify-jwt` porque o gatilho do banco não manda credencial) e `expire-audience-payments` (`verify_jwt=true` no config). Testado: anon key recebe 401 nas duas primeiras; evento falso 404 na terceira. A execução do cron com ingresso vencido ainda não foi vista (o cron só chama a edge quando há vencido).
 - **judge-login (B#3), só na `dev`, NÃO deployado:** `_shared/judge-session.ts` (HMAC-SHA256, 36h, amarrado a judge/event/produtor). `validate` devolve `session_token`; as demais ações e o upload de áudio passam por `requireSession`. Segredos: `JUDGE_SESSION_SECRET` (ausente = desligado) e `JUDGE_SESSION_MODE` (`off`/`observe`/`enforce`, padrão `observe` = só loga `[JUDGE_SESSION]`). Frontend: `JudgeLogin.tsx` guarda o token, `judgeApi.ts` envia em toda chamada e no upload. 727 testes, lint e `deno check` limpos.
