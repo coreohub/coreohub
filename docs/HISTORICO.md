@@ -1286,6 +1286,13 @@ MFA TOTP via Supabase Auth pro `/super-admin`. CAPI server-side Meta + GA4 MP, v
 BaaS aprovado, secrets prod configurados, webhook ativo, primeira subconta criada (Hemer KYC APPROVED). Pix nativo + boleto + cartão funcionando. Migrou 100% de Mercado Pago (legacy MP removido).
 
 
+## 2026-12-01 — Painel do espetáculo e card de repasses (na dev, 2f0a532)
+
+- Card "Seus repasses": total inclui cartão; datas de liberação com 3 visíveis + "Ver mais", cartão identificado; aviso falso de saldo menor removido (a taxa de R$ 12,90 já saída é descontada da comparação).
+- Painel e Vendas → Visão Geral somam todas as sessões do espetáculo, com tabela por sessão; blocos de inscrições/júri ocultos em `billing_plan = espetaculo`.
+- Conferido em staging com a New Ritmo (R$ 22.040, 480 ingressos). Largura de celular do espetáculo não conferida visualmente.
+- Chat da Asaas (assistente virtual): padrão de transferência Pix para PJ novo R$ 5 mil (não diz se por transação ou dia); pode dividir no mesmo dia respeitando os limites; limites em Pix > Meus limites. Limite diurno desta subconta segue não confirmado.
+
 ## 2026-12-01 — Repasse automático travado pelo limite Pix noturno
 
 - `daily-release-funds` rodava às 00h BRT e a Asaas recusava o Pix da New Ritmo (Level Up): "limite Pix noturno por transação R$ 3.500,00". Recusado toda noite de 23/11 a 01/12 (último valor R$ 13.017,10).
