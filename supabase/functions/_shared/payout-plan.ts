@@ -52,6 +52,8 @@ export function planPayout(input: {
    *  O saldo da subconta já está menor por causa dela: as linhas cobertas podem somar
    *  até saldo + crédito, e o saque é a soma delas menos o crédito. */
   feeCredit?: number
+  /** Teto do valor a SACAR, pedido pelo produtor (repasse parcial). Sem isso, saca o que couber. */
+  maxWithdraw?: number
 }): PayoutPlan {
   const creditCents = Math.max(0, toCents(input.feeCredit ?? 0))
   const balanceCents = Math.max(0, toCents(input.balance)) + creditCents
@@ -64,7 +66,10 @@ export function planPayout(input: {
 
   const coveredIds: string[] = []
   const leftoverIds: string[] = []
-  let left = availableCents
+  // O saque é a soma das linhas menos o crédito: pra sacar até o teto, as linhas vão até teto + crédito.
+  let left = input.maxWithdraw == null
+    ? availableCents
+    : Math.min(availableCents, Math.max(0, toCents(input.maxWithdraw)) + creditCents)
   let baseCents = 0
   for (const it of items) {
     if (it.cents <= left) {

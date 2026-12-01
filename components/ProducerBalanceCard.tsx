@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../services/supabase';
 import { groupReleaseByDay } from '../utils/releaseSchedule';
+import { previewTransfer } from '../utils/transferPreview';
+import { maskMoeda, parseMoeda } from '../utils/masks';
 import { termsVersionAtLeast } from '../supabase/functions/_shared/terms-version';
 import { TERMO_ANTECIPACAO_OFF_VERSION } from '../utils/termoVersion';
 
@@ -134,6 +136,8 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
   const [anticipationOff, setAnticipationOff] = useState(false);
   const [modalScope, setModalScope] = useState<'available' | 'all' | null>(null);
   const [transferring, setTransferring] = useState(false);
+  const [amountInput, setAmountInput]   = useState('');
+  const [modalError, setModalError]     = useState<string | null>(null);
   const [historyOpen, setHistoryOpen]   = useState(false);
   const [detailsOpen, setDetailsOpen]   = useState(false);
   const [datesOpen, setDatesOpen]       = useState(false);
@@ -169,7 +173,9 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
       .is('released_at', null)
       .is('refunded_at', null)
       .eq('is_sandbox', false)   // comissão de teste (sandbox) nunca entra no saldo
-      .gt('net_amount', 0);
+      .gt('net_amount', 0)
+      .order('release_at', { ascending: true })
+      .order('id', { ascending: true });
 
     // Repasses internos de baixo valor ainda a caminho (nunca entram no saque
     // manual nem na comparação com o saldo real Asaas: o dinheiro está na master).
@@ -425,13 +431,37 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
   const visibleDays     = datesOpen ? releaseByDay : releaseByDay.slice(0, DATES_PREVIEW);
   const hiddenDays      = releaseByDay.length - DATES_PREVIEW;
 
+  // Repasse parcial (só no disponível): campo preenchido com tudo; valor menor vira teto.
+  const typedAmount = parseMoeda(amountInput);
+  const typedCents  = Math.round(typedAmount * 100);
+  const availCents  = Math.round(disponivel * 100);
+  const isPartial   = modalScope === 'available' && typedCents < availCents;
+  const preview     = previewTransfer(
+    pending,
+    feeNote === 'credit' || feeNote === 'future' ? feeNote : null,
+    isPartial ? typedAmount : undefined,
+  );
+  const amountError = modalScope !== 'available' ? null
+    : typedCents <= 0 ? 'Informe um valor maior que zero.'
+    : typedCents > availCents ? `O máximo disponível é ${fmtBRL(disponivel)}.`
+    : preview.amount <= 0 ? `Valor menor que a menor venda a repassar (${fmtBRL(preview.smallestItem)}).`
+    : null;
+
+  const openTransfer = (scope: 'available' | 'all') => {
+    setAmountInput(maskMoeda(String(Math.round(disponivel * 100))));
+    setModalError(null);
+    setModalScope(scope);
+  };
+
   const handleTransfer = async () => {
     const scope = modalScope ?? 'available';
+    if (amountError) return;
     setTransferring(true);
     setFeedback(null);
+    setModalError(null);
     try {
       const { data, error } = await supabase.functions.invoke('manual-transfer-now', {
-        body: { scope },
+        body: isPartial ? { scope, max_amount: typedAmount } : { scope },
       });
       if (error) throw error;
       if ((data as any)?.status !== 'ok') {
@@ -442,6 +472,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
       setFeedback({
         kind: 'ok',
         msg:  `Transferência disparada: ${fmtBRL(released)} a caminho do seu PIX.`
+          + (isPartial ? ' O restante continua disponível.' : '')
           + (heldBack > 0 ? ` ${fmtBRL(heldBack)} seguem nos 7 dias de segurança.` : ''),
       });
       setModalScope(null);
@@ -449,7 +480,8 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
       if (user?.id) clearAsaasCache(user.id);
       await load('force');
     } catch (e: any) {
-      setFeedback({ kind: 'err', msg: e?.message ?? 'Erro ao processar transferência.' });
+      // No próprio modal: o produtor corrige o valor sem precisar reabrir.
+      setModalError(e?.message ?? 'Erro ao processar transferência.');
     } finally {
       setTransferring(false);
     }
@@ -465,7 +497,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
 
   // Mostra sempre, mesmo vazio — empty state é melhor que sumir silencioso.
 
-  const modalAmount = modalScope === 'all' ? total : disponivel;
+  const modalAmount = modalScope === 'all' ? total : preview.amount;
   const stepBox = 'flex-1 min-w-0 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-4';
   const stepLabel = 'text-[10px] font-black uppercase tracking-widest text-slate-500';
   const stepValue = 'text-2xl font-black tracking-tighter text-slate-900 dark:text-white tabular-nums mt-1';
@@ -632,7 +664,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
         {/* CTA principal: só o disponível */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <button
-            onClick={() => setModalScope('available')}
+            onClick={() => openTransfer('available')}
             disabled={disponivel <= 0}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#ff0068] hover:bg-[#e0005c] disabled:bg-slate-200 dark:disabled:bg-white/10 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:shadow-none disabled:cursor-not-allowed text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-[#ff0068]/20"
           >
@@ -642,7 +674,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
           {retido > 0 && !anticipationOff && (
             <button
               type="button"
-              onClick={() => setModalScope('all')}
+              onClick={() => openTransfer('all')}
               className="text-left sm:text-center text-[11px] font-bold text-slate-500 hover:text-[#ff0068] underline underline-offset-4 decoration-slate-300 dark:decoration-white/20 transition-colors"
             >
               Antecipar também o que está nos 7 dias de segurança ({fmtBRL(retido)})
@@ -741,7 +773,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={e => e.stopPropagation()}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-3xl p-6 max-w-md w-full space-y-5"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-3xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto space-y-5"
             >
               <div className="flex items-start gap-3">
                 <div className="p-2 bg-[#ff0068]/10 text-[#ff0068] rounded-xl border border-[#ff0068]/20 shrink-0">
@@ -752,10 +784,37 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
                     {modalScope === 'all' ? 'Antecipar repasse' : 'Confirmar transferência'}
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Você vai receber {fmtBRL(modalAmount)} no seu PIX cadastrado.
+                    {amountError
+                      ? 'Escolha o valor a enviar ao seu PIX cadastrado.'
+                      : `Você vai receber ${fmtBRL(modalAmount)} no seu PIX cadastrado.`}
                   </p>
                 </div>
               </div>
+
+              {modalScope === 'available' && (
+                <div>
+                  <label htmlFor="repasse-valor" className={stepLabel}>Valor a transferir</label>
+                  <input
+                    id="repasse-valor"
+                    type="text"
+                    inputMode="numeric"
+                    value={amountInput}
+                    onChange={e => { setAmountInput(maskMoeda(e.target.value)); setModalError(null); }}
+                    disabled={transferring}
+                    aria-invalid={!!amountError}
+                    aria-describedby="repasse-valor-nota"
+                    className="mt-1 w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-4 py-3 text-lg font-black tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-[#ff0068]"
+                  />
+                  <p
+                    id="repasse-valor-nota"
+                    className={`mt-1 text-[11px] leading-snug ${amountError ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500'}`}
+                  >
+                    {amountError ?? (isPartial
+                      ? 'Enviamos vendas inteiras, então o valor pode ficar um pouco abaixo. O restante continua disponível e entra no repasse automático das 10h.'
+                      : 'Para enviar só uma parte, digite um valor menor.')}
+                  </p>
+                </div>
+              )}
 
               <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 p-4 space-y-2 text-[12px]">
                 <div className="flex justify-between">
@@ -768,9 +827,17 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
                     <strong className="text-amber-600 dark:text-amber-400">{fmtBRL(retido)}</strong>
                   </div>
                 )}
+                {modalScope === 'available' && !amountError && preview.fee > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Taxa de abertura da conta (única)</span>
+                    <strong className="shrink-0 text-slate-700 dark:text-slate-300">− {fmtBRL(preview.fee)}</strong>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-white/10">
-                  <span className="font-black text-slate-900 dark:text-white">Total</span>
-                  <strong className="text-slate-900 dark:text-white">{fmtBRL(modalAmount)}</strong>
+                  <span className="font-black text-slate-900 dark:text-white">
+                    {modalScope === 'all' ? 'Total' : 'Serão enviados'}
+                  </span>
+                  <strong className="text-slate-900 dark:text-white">{amountError ? '—' : fmtBRL(modalAmount)}</strong>
                 </div>
               </div>
 
@@ -794,6 +861,13 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
                 </div>
               )}
 
+              {modalError && (
+                <div role="alert" className="flex items-start gap-2 p-3 rounded-2xl border bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-400 text-[11px] leading-relaxed">
+                  <AlertTriangle size={14} className="shrink-0 mt-px" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
               <div className="flex gap-2 pt-2">
                 <button
                   onClick={() => setModalScope(null)}
@@ -804,7 +878,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
                 </button>
                 <button
                   onClick={handleTransfer}
-                  disabled={transferring || modalAmount <= 0}
+                  disabled={transferring || modalAmount <= 0 || !!amountError}
                   className="flex-1 px-4 py-3 rounded-2xl bg-[#ff0068] hover:bg-[#e0005c] text-white text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-[#ff0068]/20 disabled:opacity-50 inline-flex items-center justify-center gap-2"
                 >
                   {transferring

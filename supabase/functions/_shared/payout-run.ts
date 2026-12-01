@@ -48,6 +48,8 @@ export async function runPlannedPayout(opts: {
    *  Exige `producerId`. Padrão 'off' (comportamento anterior). */
   attemptsMode?: AttemptsMode
   producerId?:   string
+  /** Repasse parcial: nunca saca mais que isto (linhas inteiras, o saque pode ficar abaixo). */
+  maxWithdraw?:  number
 }): Promise<PlannedPayoutResult> {
   const { supabase, items } = opts
   const skip = (reason: string, error?: string, due = 0): PlannedPayoutResult => ({
@@ -126,7 +128,11 @@ export async function runPlannedPayout(opts: {
   let bal = await fetchSubaccountBalance({ apiKey: opts.producerApiKey, asaasBaseUrl: opts.asaasBaseUrl })
   if (!bal.ok) return skip('balance_fetch_failed', bal.error)
 
-  let plan = planPayout({ items, balance: bal.balance })
+  let plan = planPayout({ items, balance: bal.balance, maxWithdraw: opts.maxWithdraw })
+  // Teto menor que qualquer linha (nem o crédito de taxa faz caber): nada a sacar.
+  const belowSmallestItem = (creditNow: number) =>
+    opts.maxWithdraw != null && bal.ok && bal.balance > 0 && plan.base <= 0 &&
+    items.every((i) => i.net > opts.maxWithdraw! + creditNow)
 
   // Taxa de abertura da subconta: crédito já cobrado ou nova cobrança agora.
   let credit = 0
@@ -147,11 +153,14 @@ export async function runPlannedPayout(opts: {
       if (!bal.ok) return skip('balance_fetch_failed', bal.error, plan.due)
     }
     if (credit > 0) {
-      plan = planPayout({ items, balance: bal.balance, feeCredit: credit })
+      plan = planPayout({ items, balance: bal.balance, feeCredit: credit, maxWithdraw: opts.maxWithdraw })
+      if (belowSmallestItem(credit)) return skip('amount_below_item', undefined, plan.due)
       // Sobraria quase nada pro produtor: espera mais comissões, o crédito fica guardado.
       if (plan.withdraw < SUBCONTA_FEE_MIN_WITHDRAW) return skip('fee_credit_waiting', undefined, plan.due)
     }
   }
+
+  if (belowSmallestItem(credit)) return skip('amount_below_item', undefined, plan.due)
 
   if (plan.base <= 0) {
     // Nada coube: ou a subconta está zerada, ou o saldo não cobre nem a primeira linha.

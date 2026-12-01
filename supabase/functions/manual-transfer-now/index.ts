@@ -21,7 +21,7 @@ import { acquirePayoutLock, releasePayoutLock } from '../_shared/payout-lock.ts'
 import { runPlannedPayout } from '../_shared/payout-run.ts'
 import { attemptsMode } from '../_shared/payout-attempts.ts'
 import { parseFeeMode } from '../_shared/subconta-fee.ts'
-import { resolveTransferScope } from '../_shared/transfer-scope.ts'
+import { resolveTransferScope, resolveMaxAmount, pixLimitMessage } from '../_shared/transfer-scope.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin':  '*',
@@ -59,11 +59,28 @@ Deno.serve(async (req) => {
   // scope 'available' (PADRÃO) = só o que já passou da janela de 7 dias (sem risco
   // de estorno); 'all' = antecipa também o retido e só vale se pedido de propósito
   // (ver _shared/transfer-scope.ts). Antes o padrão era 'all'.
+  // `max_amount` (opcional) = repasse parcial: nunca transfere mais que isso.
   let requestedScope: unknown = undefined
-  try {
-    const body = await req.json()
-    requestedScope = body?.scope
-  } catch { /* sem corpo / não-JSON: cai no padrão seguro */ }
+  let requestedMax: unknown = undefined
+  const rawBody = await req.text().catch(() => null)
+  if (rawBody === null) {
+    return jsonResp({ status: 'error', reason: 'invalid_body', message: 'Pedido inválido. Atualize a página e tente de novo.' })
+  }
+  if (rawBody.trim()) {
+    try {
+      const body = JSON.parse(rawBody)
+      requestedScope = body?.scope
+      requestedMax = body?.max_amount
+    } catch {
+      // Corpo ilegível pode ser um pedido parcial truncado: não transfere nada.
+      return jsonResp({ status: 'error', reason: 'invalid_body', message: 'Pedido inválido. Atualize a página e tente de novo.' })
+    }
+  }
+  const maxDecision = resolveMaxAmount(requestedMax)
+  if (!maxDecision.ok) {
+    return jsonResp({ status: 'error', reason: 'invalid_amount', message: 'Informe um valor maior que zero.' })
+  }
+  const maxAmount = maxDecision.value
 
   const admin = createClient(supabaseUrl, serviceKey)
   let lockToken: string | null = null
@@ -125,6 +142,7 @@ Deno.serve(async (req) => {
       .from('platform_commissions')
       .select('id, net_amount, refund_amount, release_at, kind, card_credit_at')
       .order('release_at', { ascending: true })
+      .order('id', { ascending: true }) // desempate estável: a prévia da tela escolhe as mesmas linhas
       .eq('producer_id', producerId)
       .is('released_at', null)
       .is('refunded_at', null)
@@ -176,6 +194,7 @@ Deno.serve(async (req) => {
       releasedManually: true,
       attemptsMode:     attemptsMode(Deno.env.get('PAYOUT_ATTEMPTS_MODE')),
       producerId:       producerId,
+      maxWithdraw:      maxAmount ?? undefined,
       fee:              { producerId, mode: parseFeeMode(Deno.env.get('SUBCONTA_FEE_MODE')) },
     })
     const result = run.result
@@ -185,7 +204,11 @@ Deno.serve(async (req) => {
         `[manual-transfer-now] sweep falhou produtor=${producerId} (${prof.full_name})` +
         ` reason=${result.reason} error=${result.error ?? ''}`
       )
-      const userMsg = result.reason === 'no_balance'
+      const smallest = Math.min(...pending.map(netOf).filter(v => v > 0))
+      const userMsg = pixLimitMessage(result.error) ?? (
+        result.reason === 'amount_below_item'
+        ? `O valor informado é menor que a menor venda a repassar (${smallest.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}). Nada foi transferido.`
+        : result.reason === 'no_balance'
         ? 'Sua subconta Asaas está sem saldo no momento. Tente novamente em alguns minutos.'
         : result.reason === 'insufficient_balance'
         ? 'O saldo da sua subconta Asaas ainda não cobre o próximo recebimento pendente. Tente novamente em alguns minutos.'
@@ -205,7 +228,7 @@ Deno.serve(async (req) => {
         ? 'Estamos conferindo uma transferência anterior junto à Asaas. Para sua segurança, o próximo repasse só sai depois dessa conferência. Se demorar, a equipe CoreoHub resolve.'
         : result.reason === 'pix_invalid'
         ? 'Sua chave PIX cadastrada parece inválida. Atualize em Configurações.'
-        : `Não foi possível processar a transferência agora (${result.reason ?? 'erro desconhecido'}). Tente novamente em alguns minutos.`
+        : `Não foi possível processar a transferência agora (${result.reason ?? 'erro desconhecido'}). Tente novamente em alguns minutos.`)
       return jsonResp({
         status:  'error',
         reason:  result.reason ?? 'sweep_failed',
@@ -219,13 +242,14 @@ Deno.serve(async (req) => {
     //    entra no próximo repasse, sem ser pago duas vezes.
     console.log(
       `[manual-transfer-now] OK produtor=${producerId} (${prof.full_name})` +
-      ` valor=R$${result.value} antecipado=R$${anticipated.toFixed(2)} commissions=${run.coveredCount}/${pending.length} transfer=${result.transferId}`
+      ` valor=R$${result.value} teto=${maxAmount ?? '-'} antecipado=R$${anticipated.toFixed(2)} commissions=${run.coveredCount}/${pending.length} transfer=${result.transferId}`
     )
 
     return jsonResp({
       status:          'ok',
       scope,
       released:        result.value,
+      max_amount:      maxAmount,
       commissions:     run.coveredCount,
       pending_left:    pending.length - run.coveredCount,
       anticipated:     parseFloat(anticipated.toFixed(2)),

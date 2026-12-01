@@ -37,3 +37,28 @@ export function resolveTransferScope(opts: {
   }
   return { ok: true, scope }
 }
+
+export type MaxAmountDecision =
+  | { ok: true; value: number | null }
+  | { ok: false; reason: 'invalid_amount' }
+
+/** Valor máximo pedido pelo produtor (repasse parcial). Campo AUSENTE = transferir tudo;
+ *  campo presente e inválido (null, texto, zero, negativo) é erro, nunca vira "tudo". */
+export function resolveMaxAmount(requested: unknown): MaxAmountDecision {
+  if (requested === undefined) return { ok: true, value: null }
+  if (typeof requested !== 'number' || !Number.isFinite(requested)) return { ok: false, reason: 'invalid_amount' }
+  const cents = Math.floor(requested * 100 + 1e-6)
+  if (cents < 1) return { ok: false, reason: 'invalid_amount' }
+  return { ok: true, value: cents / 100 }
+}
+
+/** Traduz a recusa da Asaas por limite de Pix. null = o erro não é de limite. */
+export function pixLimitMessage(error: string | null | undefined): string | null {
+  const text = String(error ?? '')
+  if (!/limite\s+pix/i.test(text)) return null
+  const periodo = /limite\s+pix\s+noturno/i.test(text) ? ' noturno'
+    : /limite\s+pix\s+diurno/i.test(text) ? ' diurno' : ''
+  const valor = text.match(/R\$\s?\d[\d.]*,\d{2}/)?.[0]
+  return `A Asaas recusou: o valor passa do seu limite Pix${periodo}${valor ? ` (${valor})` : ''}.`
+    + ' Nada foi transferido. Tente um valor menor.'
+}
