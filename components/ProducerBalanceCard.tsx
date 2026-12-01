@@ -56,6 +56,9 @@ interface SentTransfer {
  *  "Transferido" fica parcial e o card avisa. */
 const SENT_QUERY_LIMIT = 1000;
 
+/** Datas de liberação visíveis antes do "Ver mais". */
+const DATES_PREVIEW = 3;
+
 interface Props {
   producerId: string;
 }
@@ -111,8 +114,8 @@ function fmtReleaseDay(ts: number): string {
 /**
  * Card "Seus repasses" do /qg-organizador.
  * Fluxo lido da esquerda pra direita: A LIBERAR → DISPONÍVEL → TRANSFERIDO.
- *  - A liberar:   dentro da janela de segurança (D+7) ou repasse interno da
- *                 CoreoHub ainda a caminho.
+ *  - A liberar:   dentro da janela de segurança (D+7), cartão ainda não creditado
+ *                 pela Asaas ou repasse interno da CoreoHub ainda a caminho.
  *  - Disponível:  passou da janela; sai no PIX na transferência automática das
  *                 10h (Brasília) ou na hora, pelo botão.
  *  - Transferido: o que já foi enviado ao PIX do produtor.
@@ -133,6 +136,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
   const [transferring, setTransferring] = useState(false);
   const [historyOpen, setHistoryOpen]   = useState(false);
   const [detailsOpen, setDetailsOpen]   = useState(false);
+  const [datesOpen, setDatesOpen]       = useState(false);
   const [feedback, setFeedback]   = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [asaasBalance, setAsaasBalance] = useState<{ value: number; fetchedAt: number } | null>(null);
   const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -323,10 +327,9 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
     };
   }, [load]);
 
-  const { retido, disponivel, cartao, nextCardAt } = useMemo(() => {
+  const { retido, disponivel, cartao } = useMemo(() => {
     const now = Date.now();
     let r = 0, d = 0, cc = 0;
-    let nextCard: number | null = null;
     for (const c of pending) {
       const releaseTs = c.release_at ? new Date(c.release_at).getTime() : 0;
       // Refund parcial: comissão segue válida pela diferença. Refund total
@@ -340,7 +343,6 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
       const cardTs = c.card_credit_at ? new Date(c.card_credit_at).getTime() : 0;
       if (cardTs > now) {
         cc += amt;
-        if (nextCard === null || cardTs < nextCard) nextCard = cardTs;
         continue;
       }
       if (releaseTs > now) {
@@ -353,7 +355,6 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
       retido:        parseFloat(r.toFixed(2)),
       disponivel:    parseFloat(d.toFixed(2)),
       cartao:        parseFloat(cc.toFixed(2)),
-      nextCardAt:    nextCard,
     };
   }, [pending]);
 
@@ -419,8 +420,10 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
   // utils/releaseSchedule.ts (pura, com teste).
   const releaseByDay = useMemo(() => groupReleaseByDay(pending, lowValue), [pending, lowValue]);
 
-  const aLiberar        = parseFloat((retido + aCaminho).toFixed(2));
-  const totalAReceber   = parseFloat((retido + disponivel + aCaminho).toFixed(2));
+  const aLiberar        = parseFloat((retido + aCaminho + cartao).toFixed(2));
+  const totalAReceber   = parseFloat((retido + disponivel + aCaminho + cartao).toFixed(2));
+  const visibleDays     = datesOpen ? releaseByDay : releaseByDay.slice(0, DATES_PREVIEW);
+  const hiddenDays      = releaseByDay.length - DATES_PREVIEW;
 
   const handleTransfer = async () => {
     const scope = modalScope ?? 'available';
@@ -512,18 +515,35 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
               <p className={stepLabel}>A liberar</p>
             </div>
             <p className={stepValue}>{fmtBRL(aLiberar)}</p>
-            <div className="mt-2 space-y-1">
-              {releaseByDay.slice(0, 4).map(d => (
+            {cartao > 0 && (
+              <p className={`${stepNote} mt-1`}>Inclui {fmtBRL(cartao)} de vendas no cartão.</p>
+            )}
+            <div id="repasses-datas" className="mt-2 space-y-1">
+              {visibleDays.map(d => (
                 <p key={d.key} className={stepNote}>
                   <strong className="font-black text-slate-700 dark:text-slate-300">{fmtBRL(d.amount)}</strong>
                   {d.ts === 0 ? ' · em processamento' : ` · libera ${fmtReleaseDay(d.ts)}`}
+                  {d.card && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-400 text-[9px] font-black uppercase tracking-widest">
+                      Cartão
+                    </span>
+                  )}
                 </p>
               ))}
-              {releaseByDay.length > 4 && (
-                <p className={stepNote}>e mais {releaseByDay.length - 4} data{releaseByDay.length - 4 > 1 ? 's' : ''}.</p>
-              )}
               {aLiberar <= 0 && <p className={stepNote}>Nada aguardando liberação.</p>}
             </div>
+            {hiddenDays > 0 && (
+              <button
+                type="button"
+                onClick={() => setDatesOpen(o => !o)}
+                aria-expanded={datesOpen}
+                aria-controls="repasses-datas"
+                className="mt-2 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-[#ff0068] hover:underline"
+              >
+                {datesOpen ? 'Ver menos' : `Ver mais ${hiddenDays} data${hiddenDays > 1 ? 's' : ''}`}
+                <ChevronDown size={11} className={datesOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
+              </button>
+            )}
           </div>
 
           <div className="hidden sm:flex items-center text-slate-300 dark:text-slate-600" aria-hidden="true">
@@ -609,17 +629,6 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
           </div>
         )}
 
-        {cartao > 0 && (
-          <div className="mb-5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-            <Clock size={11} className="text-sky-500" />
-            <strong className="font-black text-slate-700 dark:text-slate-300">{fmtBRL(cartao)}</strong>
-            a receber no cartão
-            {nextCardAt && (
-              <span>(previsão de crédito do Asaas: {new Date(nextCardAt).toLocaleDateString('pt-BR')})</span>
-            )}
-          </div>
-        )}
-
         {/* CTA principal: só o disponível */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <button
@@ -636,7 +645,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
               onClick={() => setModalScope('all')}
               className="text-left sm:text-center text-[11px] font-bold text-slate-500 hover:text-[#ff0068] underline underline-offset-4 decoration-slate-300 dark:decoration-white/20 transition-colors"
             >
-              Antecipar também o que está a liberar ({fmtBRL(retido)})
+              Antecipar também o que está nos 7 dias de segurança ({fmtBRL(retido)})
             </button>
           )}
         </div>
@@ -671,7 +680,10 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
         {/* Conferência com o saldo real Asaas. Divergência negativa (dívida de
             estorno) fica sempre visível; o resto só em "Ver detalhes". */}
         {asaasBalance && (() => {
-          const diff = asaasBalance.value - total;
+          // A taxa de abertura já saiu da subconta e só é abatida no próximo repasse:
+          // sem descontar aqui, o card acusaria uma dívida que não existe.
+          const expected = feeNote === 'credit' ? Math.max(0, total - 12.9) : total;
+          const diff = asaasBalance.value - expected;
           const hasDivergence = Math.abs(diff) > 0.01;
           const isDebt = diff < -0.01;
           return (

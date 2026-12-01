@@ -16,6 +16,9 @@ import { ClipboardList, Ticket, GraduationCap, Video, Loader2, ArrowRight, Trend
 import { supabase, resolveActiveEventId } from '../services/supabase';
 import { isRegistrationPaid } from '../utils/registrationStatus';
 import VendasTabs from '../components/VendasTabs';
+import SessionSalesTable from '../components/SessionSalesTable';
+import { fetchAllRows } from '../utils/fetchAllRows';
+import { salesBySession, type SessionInfo, type SessionSalesRow } from '../utils/sessionSales';
 
 const formatBRL = (n: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n ?? 0);
@@ -34,6 +37,7 @@ const VendasOverview: React.FC = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [eventName, setEventName] = useState('');
+  const [sessions, setSessions] = useState<SessionSalesRow[]>([]);
   const [metrics, setMetrics] = useState<SourceMetric[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -46,21 +50,33 @@ const VendasOverview: React.FC = () => {
         const eventId = await resolveActiveEventId();
         if (!eventId) { if (active) { setErr('Nenhum evento ativo encontrado.'); setLoading(false); } return; }
 
-        const [
-          { data: ev },
-          { data: regs },
-          { data: tickets },
-          { data: workshops },
-        ] = await Promise.all([
-          supabase.from('events').select('name, video_selection_fee').eq('id', eventId).maybeSingle(),
-          supabase.from('registrations')
+        const { data: ev, error: evErr } = await supabase.from('events')
+          .select('name, video_selection_fee, session_group_id').eq('id', eventId).maybeSingle();
+        if (evErr) throw evErr;
+
+        // Espetáculo com várias sessões: a visão geral soma todas elas.
+        let group: SessionInfo[] = [];
+        if (ev?.session_group_id) {
+          const { data: siblings, error: sibErr } = await supabase.from('events')
+            .select('id, start_date, event_time, session_label')
+            .eq('session_group_id', ev.session_group_id);
+          if (sibErr) throw sibErr;
+          group = (siblings ?? []) as SessionInfo[];
+        }
+        const eventIds = group.length > 1 ? group.map(g => g.id) : [eventId];
+
+        const [regs, tickets, workshops] = await Promise.all([
+          fetchAllRows<any>((from, to) => supabase.from('registrations')
             .select('valor_pago, charged_amount, mod_fee, status_pagamento, video_fee_status')
-            .eq('event_id', eventId),
-          supabase.from('audience_tickets').select('preco, status_pagamento').eq('event_id', eventId),
-          supabase.from('workshops').select('id').eq('event_id', eventId),
+            .in('event_id', eventIds).order('id').range(from, to)),
+          fetchAllRows<any>((from, to) => supabase.from('audience_tickets')
+            .select('event_id, preco, producer_amount, status_pagamento, check_in_status')
+            .in('event_id', eventIds).order('id').range(from, to)),
+          fetchAllRows<any>((from, to) => supabase.from('workshops')
+            .select('id').in('event_id', eventIds).order('id').range(from, to)),
         ]);
 
-        const workshopIds = (workshops ?? []).map(w => w.id);
+        const workshopIds = workshops.map(w => w.id);
         const { data: workshopRegs } = workshopIds.length > 0
           ? await supabase.from('workshop_registrations')
               .select('preco_pago, status_pagamento')
@@ -89,6 +105,7 @@ const VendasOverview: React.FC = () => {
 
         if (!active) return;
         setEventName(ev?.name ?? '');
+        setSessions(group.length > 1 ? salesBySession(group, tickets) : []);
         setMetrics([
           { key: 'inscricoes', label: 'Inscrições', path: '/inscricoes',          icon: ClipboardList, receita: inscricoesReceita, count: regsPagas.length,            countLabel: 'inscrições pagas' },
           { key: 'ingressos',  label: 'Ingressos',  path: '/vendas-ingressos',    icon: Ticket,        receita: ingressosReceita,  count: ticketsAprovados.length,     countLabel: 'ingressos vendidos' },
@@ -123,6 +140,7 @@ const VendasOverview: React.FC = () => {
         <h1 className="text-3xl font-black text-slate-900 dark:text-white uppercase tracking-tighter">Visão Geral</h1>
         <p className="text-slate-500 text-[10px] font-black uppercase tracking-widest mt-1">
           {eventName ? `Receita consolidada · ${eventName}` : 'Receita consolidada de todas as fontes'}
+          {sessions.length > 1 ? ` · ${sessions.length} sessões somadas` : ''}
         </p>
       </div>
 
@@ -155,6 +173,8 @@ const VendasOverview: React.FC = () => {
               <TrendingUp size={40} className="text-[#ff0068]/40 hidden sm:block" />
             </div>
           </div>
+
+          {sessions.length > 1 && <SessionSalesTable rows={sessions} />}
 
           {/* Cards por fonte */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -47,8 +47,17 @@ describe('groupReleaseByDay', () => {
     expect(groupReleaseByDay([comm({ release_at: iso(19, 9) }), comm({ release_at: iso(10) })], [], NOW)).toEqual([])
   })
 
-  it('não conta cartão que a Asaas ainda não creditou', () => {
-    expect(groupReleaseByDay([comm({ card_credit_at: iso(30) })], [], NOW)).toEqual([])
+  it('cartão ainda não creditado entra em linha própria, na data do crédito', () => {
+    const out = groupReleaseByDay([comm({ release_at: iso(30), card_credit_at: iso(30) }), comm({ release_at: iso(30), net_amount: 40 })], [], NOW)
+    expect(out).toHaveLength(2)
+    expect(out.find(d => d.card)).toMatchObject({ amount: 100 })
+    expect(out.find(d => !d.card)).toMatchObject({ amount: 40 })
+  })
+
+  it('cartão com janela já vencida ainda usa a data do crédito', () => {
+    const out = groupReleaseByDay([comm({ release_at: iso(10), card_credit_at: iso(28) })], [], NOW)
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ card: true, ts: at(28) })
   })
 
   it('desconta estorno parcial e ignora comissão totalmente estornada', () => {

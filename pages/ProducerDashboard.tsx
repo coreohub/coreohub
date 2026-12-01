@@ -17,6 +17,9 @@ import ProducerAlerts from '../components/ProducerAlerts';
 import ProducerBalanceCard from '../components/ProducerBalanceCard';
 import DemoOnboardingCard from '../components/DemoOnboardingCard';
 import EventPickerSheet from '../components/EventPickerSheet';
+import SessionSalesTable from '../components/SessionSalesTable';
+import { fetchAllRows } from '../utils/fetchAllRows';
+import { salesBySession, totalSessionSales, type SessionSalesRow } from '../utils/sessionSales';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 // `neutral`: card não é o número-estrela da tela nem tem estado de alerta
@@ -162,7 +165,8 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
   const [funnelCohort, setFunnelCohort] = useState<'all' | 'week' | 'month'>('all');
 
   /* ── Edition selector ── */
-  const [allEvents, setAllEvents] = useState<{ id: string; name: string; slug?: string; is_public?: boolean; edition_year?: number; start_date?: string; event_time?: string | null; formacoes_config?: any[]; is_demo?: boolean; event_type?: string; setup_fee_paid_at?: string | null; setup_fee_grandfathered?: boolean; setup_fee_tier_chave?: string | null }[]>([]);
+  const [allEvents, setAllEvents] = useState<{ id: string; name: string; slug?: string; is_public?: boolean; edition_year?: number; start_date?: string; event_time?: string | null; formacoes_config?: any[]; is_demo?: boolean; event_type?: string; setup_fee_paid_at?: string | null; setup_fee_grandfathered?: boolean; setup_fee_tier_chave?: string | null; billing_plan?: string | null; session_group_id?: string | null; session_label?: string | null }[]>([]);
+  const [sessionSales, setSessionSales] = useState<SessionSalesRow[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [asaasConnected, setAsaasConnected] = useState(false);
   // Taxa de ativação de evento gratuito (Modelo B, 2026-08-02) — ver bloco
@@ -183,7 +187,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
       }
       const { data } = await supabase
         .from('events')
-        .select('id,name,slug,is_public,session_group_id,edition_year,start_date,event_time,formacoes_config,is_demo,created_at,event_type,setup_fee_paid_at,setup_fee_grandfathered,setup_fee_tier_chave')
+        .select('id,name,slug,is_public,session_group_id,edition_year,start_date,event_time,formacoes_config,is_demo,created_at,event_type,setup_fee_paid_at,setup_fee_grandfathered,setup_fee_tier_chave,billing_plan,session_label')
         .eq('created_by', user.id)
         .order('created_at', { ascending: false });
       if (data && data.length > 0) {
@@ -207,6 +211,28 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
     () => allEvents.find(e => e.id === selectedEventId) ?? null,
     [allEvents, selectedEventId],
   );
+
+  /* ── Espetáculo: o painel soma todas as sessões e troca os blocos de festival ── */
+  const isShow = (selectedEvent as any)?.billing_plan === 'espetaculo';
+  const showSessions = useMemo(() => {
+    if (!isShow || !selectedEvent) return [];
+    const gid = (selectedEvent as any).session_group_id ?? selectedEvent.id;
+    return allEvents.filter(e => (e.session_group_id ?? e.id) === gid);
+  }, [isShow, selectedEvent, allEvents]);
+  const showSessionIds = showSessions.map(e => e.id).join(',');
+
+  useEffect(() => {
+    if (!showSessionIds) { setSessionSales([]); return; }
+    let cancelled = false;
+    const ids = showSessionIds.split(',');
+    fetchAllRows<any>((from, to) => supabase.from('audience_tickets')
+      .select('event_id, preco, producer_amount, status_pagamento, check_in_status')
+      .in('event_id', ids).order('id').range(from, to))
+      .then(rows => { if (!cancelled) setSessionSales(salesBySession(showSessions, rows)); })
+      .catch(e => { console.error('[ProducerDashboard] vendas por sessão:', e?.message ?? e); if (!cancelled) setSessionSales([]); });
+    return () => { cancelled = true; };
+  }, [showSessionIds]);
+  const showTotals = useMemo(() => totalSessionSales(sessionSales), [sessionSales]);
 
   /* ── Verifica se o evento tem inscrição paga (precisa de Asaas) ── */
   const eventNeedsAsaas = useMemo(() => {
@@ -288,7 +314,12 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
           supabase.from('registrations').select('id,check_in_status').eq('event_id', selectedEventId),
           // refunded_at IS NULL pra não inflar receita histórica com comissões
           // já estornadas (espelha filtro do daily-release-funds + ProducerBalanceCard).
-          supabase.from('platform_commissions').select('gross_amount,net_amount,commission_amount,refund_amount,created_at').eq('event_id', selectedEventId).is('refunded_at', null).eq('is_sandbox', false).order('created_at', { ascending: true }),
+          fetchAllRows<any>((from, to) => supabase.from('platform_commissions')
+            .select('gross_amount,net_amount,commission_amount,refund_amount,created_at')
+            .in('event_id', showSessionIds ? showSessionIds.split(',') : [selectedEventId])
+            .is('refunded_at', null).eq('is_sandbox', false)
+            .order('created_at', { ascending: true }).order('id').range(from, to))
+            .then(data => ({ data })),
         ]);
         setCommissions(comms ?? []);
 
@@ -384,7 +415,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
       }
     };
     fetchAll();
-  }, [selectedEventId, funnelCohort]);
+  }, [selectedEventId, funnelCohort, showSessionIds]);
 
   useEffect(() => {
     if (!searchTerm) { setFilteredRegs(latestRegistrations); return; }
@@ -469,7 +500,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
                   tone="pink"
                 />
               )}
-              {linkBlocked ? (
+              {isShow ? null : linkBlocked ? (
                 <button
                   onClick={() => navigate('/account-settings?tab=Pagamentos')}
                   className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border bg-rose-500/10 border-rose-500/30 text-rose-500 hover:bg-rose-500/20 text-[9px] font-black uppercase tracking-widest transition-all"
@@ -546,6 +577,21 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
       {/* Metric cards */}
       {loading ? (
         <div className="flex justify-center py-10"><Loader2 size={28} className="animate-spin text-[#ff0068]" /></div>
+      ) : isShow ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              title="Receita de ingressos"
+              value={`R$ ${showTotals.receita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+              sub="Sem taxas, todas as sessões"
+              icon={DollarSign}
+            />
+            <MetricCard title="Ingressos vendidos" value={showTotals.vendidos} sub={`${showSessions.length} ${showSessions.length > 1 ? 'sessões' : 'sessão'}`} icon={Users} neutral />
+            <MetricCard title="Check-in" value={showTotals.checkins} sub="Presenças confirmadas" icon={CheckSquare} neutral />
+            <MetricCard title="Data do Evento" value={fmtDate(eventData?.data_evento ?? selectedEvent?.start_date)} sub="Prazo para preparação" icon={Calendar} neutral />
+          </div>
+          <SessionSalesTable rows={sessionSales} />
+        </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <MetricCard
@@ -621,7 +667,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
               </div>
               <div>
                 <h2 className="text-sm font-black uppercase text-slate-900 dark:text-white tracking-tight italic">Receita Mensal</h2>
-                <p className="text-[10px] text-slate-500">Consolidado de pagamentos aprovados deste evento</p>
+                <p className="text-[10px] text-slate-500">{isShow ? 'Pagamentos aprovados de todas as sessões' : 'Consolidado de pagamentos aprovados deste evento'}</p>
               </div>
             </div>
             <button
@@ -660,7 +706,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
       {/* Funil de Conversão 5 etapas (Bloco 2 — 2026-05-28).
           Padrão Stripe Checkout / Eventbrite Insights / Sympla Connect.
           Filtro de coorte (Bloco 6) — semana/mês/total — padrão Mixpanel. */}
-      {!loading && (leadFunnel.visits + leadFunnel.leads + leadFunnel.started + leadFunnel.paid + leadFunnel.attended > 0) && (
+      {!loading && !isShow && (leadFunnel.visits + leadFunnel.leads + leadFunnel.started + leadFunnel.paid + leadFunnel.attended > 0) && (
         <div className="bg-white dark:bg-white/5 border border-slate-200 dark:border-white/5 rounded-3xl overflow-hidden">
           <div className="p-6 border-b border-slate-200 dark:border-white/5 flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -755,8 +801,8 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
         </div>
       )}
 
-      {/* Bottom grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Bottom grid (inscrições e júri: não se aplica a espetáculo) */}
+      {!isShow && <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* Recent registrations */}
         <div className="lg:col-span-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/5 rounded-3xl overflow-hidden">
@@ -872,7 +918,7 @@ const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ profile }) => {
             </p>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* AsaasBadge removido daqui em 2026-05-13 — playbook pág. 16:
           dashboard operacional não é contexto financeiro ativo. */}
