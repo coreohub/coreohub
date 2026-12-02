@@ -9,6 +9,7 @@ import { groupReleaseByDay } from '../utils/releaseSchedule';
 import { previewTransfer } from '../utils/transferPreview';
 import { maskMoeda, parseMoeda } from '../utils/masks';
 import { termsVersionAtLeast } from '../supabase/functions/_shared/terms-version';
+import { PIX_AUTO_MAX_DEFAULT as PIX_DAY_MAX } from '../supabase/functions/_shared/transfer-scope';
 import { TERMO_ANTECIPACAO_OFF_VERSION } from '../utils/termoVersion';
 
 interface PendingCommission {
@@ -436,6 +437,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
   const typedCents  = Math.round(typedAmount * 100);
   const availCents  = Math.round(disponivel * 100);
   const isPartial   = modalScope === 'available' && typedCents < availCents;
+  const aboveDayMax = disponivel > PIX_DAY_MAX;
   const preview     = previewTransfer(
     pending,
     feeNote === 'credit' || feeNote === 'future' ? feeNote : null,
@@ -448,7 +450,7 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
     : null;
 
   const openTransfer = (scope: 'available' | 'all') => {
-    setAmountInput(maskMoeda(String(Math.round(disponivel * 100))));
+    setAmountInput(maskMoeda(String(Math.round(Math.min(disponivel, PIX_DAY_MAX) * 100))));
     setModalError(null);
     setModalScope(scope);
   };
@@ -593,6 +595,11 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
                 ? 'Já passou dos 7 dias de segurança. Sai no seu PIX sozinho às 10h (horário de Brasília), ou agora pelo botão abaixo.'
                 : 'Nada disponível agora.'}
             </p>
+            {aboveDayMax && (
+              <p className={`${stepNote} mt-1`}>
+                Valores acima de {fmtBRL(PIX_DAY_MAX)} saem em partes, uma por dia: é o limite de Pix da Asaas (das 20h às 6h ele é menor).
+              </p>
+            )}
           </div>
 
           <div className="hidden sm:flex items-center text-slate-300 dark:text-slate-600" aria-hidden="true">
@@ -669,7 +676,9 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#ff0068] hover:bg-[#e0005c] disabled:bg-slate-200 dark:disabled:bg-white/10 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:shadow-none disabled:cursor-not-allowed text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-lg shadow-[#ff0068]/20"
           >
             <ArrowDownToLine size={13} />
-            {disponivel > 0 ? `Transferir ${fmtBRL(disponivel)} agora` : 'Nada disponível pra transferir'}
+            {disponivel <= 0 ? 'Nada disponível pra transferir'
+              : aboveDayMax ? `Transferir até ${fmtBRL(PIX_DAY_MAX)} agora`
+              : `Transferir ${fmtBRL(disponivel)} agora`}
           </button>
           {retido > 0 && !anticipationOff && (
             <button
@@ -809,7 +818,9 @@ const ProducerBalanceCard: React.FC<Props> = ({ producerId }) => {
                     id="repasse-valor-nota"
                     className={`mt-1 text-[11px] leading-snug ${amountError ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500'}`}
                   >
-                    {amountError ?? (isPartial
+                    {amountError ?? (aboveDayMax
+                      ? `A Asaas limita o Pix a ${fmtBRL(PIX_DAY_MAX)} por dia (das 20h às 6h, menos), salvo limite maior na sua conta. Enviamos vendas inteiras; o restante continua disponível e sai em outro dia, no repasse automático das 10h.`
+                      : isPartial
                       ? 'Enviamos vendas inteiras, então o valor pode ficar um pouco abaixo. O restante continua disponível e entra no repasse automático das 10h.'
                       : 'Para enviar só uma parte, digite um valor menor.')}
                   </p>
