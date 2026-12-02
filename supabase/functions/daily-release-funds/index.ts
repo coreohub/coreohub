@@ -2,6 +2,8 @@
 // dos produtores cujas comissões já passaram da janela D+7.
 //
 // Settlement period D+7 — substitui o auto-saque imediato do webhook.
+// Teto por Pix (limite Asaas): segredo PIX_AUTO_MAX, padrão R$ 8.000.
+//
 // Para cada produtor com platform_commissions elegíveis (release_at <= NOW()
 // AND released_at IS NULL), agrega o net_amount total e dispara 1
 // transferência PIX da subconta do produtor pra chave dele.
@@ -18,7 +20,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getTransferStatus } from '../_shared/asaas-payouts.ts'
 import { acquirePayoutLock, releasePayoutLock } from '../_shared/payout-lock.ts'
 import { attemptsMode } from '../_shared/payout-attempts.ts'
-import { runPlannedPayout, ID_CHUNK, type PlannedPayoutResult } from '../_shared/payout-run.ts'
+import { runPayoutWithPixCeiling, ID_CHUNK, type PlannedPayoutResult } from '../_shared/payout-run.ts'
+import { autoPixMax } from '../_shared/transfer-scope.ts'
 import { parseFeeMode } from '../_shared/subconta-fee.ts'
 
 const corsHeaders = {
@@ -210,7 +213,9 @@ Deno.serve(async (req) => {
               return { id: it.id, net: parseFloat((Number(r.net_amount ?? 0) - Number(r.refund_amount ?? 0)).toFixed(2)) }
             })
             .filter((it) => it.net > 0)
-          run = await runPlannedPayout({
+          run = await runPayoutWithPixCeiling({
+            // Um Pix por produtor por execução, vendas inteiras; o resto sai no dia seguinte.
+            maxWithdraw:      autoPixMax(Deno.env.get('PIX_AUTO_MAX')),
             supabase,
             items,
             producerApiKey:   bucket.apiKey,
@@ -284,7 +289,7 @@ Deno.serve(async (req) => {
         // Comissões NÃO são marcadas (nada foi sacado) — entram no próximo ciclo. Asaas pode
         // estar retentando, KYC pode estar pendente, PIX inválido etc.
         // [ALERT] emitido se for falha técnica recorrente.
-        const TECH_FAILS = new Set(['transfer_failed', 'pix_invalid', 'kyc_pending', 'exception', 'transfer_uncertain', 'attempt_needs_admin', 'attempt_open_failed', 'attempts_check_failed', 'attempt_marking_failed', 'attempt_other_kind_open'])
+        const TECH_FAILS = new Set(['transfer_failed', 'pix_invalid', 'kyc_pending', 'exception', 'transfer_uncertain', 'attempt_needs_admin', 'attempt_open_failed', 'attempts_check_failed', 'attempt_marking_failed', 'attempt_other_kind_open', 'amount_below_item'])
         if (result.reason && TECH_FAILS.has(result.reason)) {
           console.error(
             `[daily-release-funds][ALERT] produtor=${bucket.producerId} (${bucket.fullName})` +

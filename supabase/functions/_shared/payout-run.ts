@@ -12,6 +12,7 @@ import {
   type AttemptKind, type AttemptsMode, type Attempt,
 } from './payout-attempts.ts'
 import { planPayout, type PayoutItem } from './payout-plan.ts'
+import { pixLimitValue } from './transfer-scope.ts'
 import {
   resolveSubcontaFee, settleOrFlagSubcontaFee, SUBCONTA_FEE_MIN_WITHDRAW, type FeeMode,
 } from './subconta-fee.ts'
@@ -218,4 +219,18 @@ export async function runPlannedPayout(opts: {
   if (credit > 0) await settleOrFlagSubcontaFee(supabase, opts.fee!.producerId, result.transferId)
 
   return { result, coveredCount: plan.coveredIds.length, coveredIds: plan.coveredIds, due: plan.due, feeDeducted: credit }
+}
+
+/** Repasse com teto por Pix. Se a Asaas RECUSAR informando um limite menor que o teto, tenta
+ *  uma única vez com esse valor. Resultado incerto (ou qualquer outra falha) nunca repete. */
+export async function runPayoutWithPixCeiling(
+  opts: Parameters<typeof runPlannedPayout>[0] & { maxWithdraw: number },
+): Promise<PlannedPayoutResult> {
+  const first = await runPlannedPayout(opts)
+  const r = first.result
+  if (r.swept || r.outcome !== 'refused') return first
+  const limit = pixLimitValue(r.error)
+  if (limit == null || limit >= opts.maxWithdraw) return first
+  console.warn(`[payout-run] Asaas recusou pelo limite Pix; nova tentativa unica com teto R$${limit} produtor=${opts.producerId ?? '?'}`)
+  return await runPlannedPayout({ ...opts, maxWithdraw: limit })
 }
