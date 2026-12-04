@@ -272,7 +272,7 @@ const PublicWorkshopPage: React.FC = () => {
     },
     performer: { '@type': 'Person', name: workshop.professor_name },
     organizer: { '@type': 'Organization', name: 'CoreoHub', url: 'https://coreohub.com' },
-    ...(precoAtivo != null
+    ...(precoAtivo != null && !salesClosed
       ? { offers: { '@type': 'Offer', price: Number(precoAtivo), priceCurrency: 'BRL', availability: podeComprar ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut', url: seoUrl } }
       : {}),
     url: seoUrl,

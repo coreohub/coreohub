@@ -901,7 +901,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
       availability: 'https://schema.org/InStock',
       url: seoUrl,
     }));
-  const allJsonLdOffers = [...jsonLdOffers, ...workshopJsonLdOffers];
+  const allJsonLdOffers = salesClosed ? [] : [...jsonLdOffers, ...workshopJsonLdOffers];
 
   // Schema.org Event pra rich snippets do Google (data, local, organizador).
   const eventJsonLd = {

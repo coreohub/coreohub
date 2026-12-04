@@ -160,7 +160,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // UUID vs slug — bota filter correto. PublicEventPage usa mesma lógica.
     const filterCol = UUID_REGEX.test(slug) ? 'id' : 'slug';
-    const evCols = 'id,name,slug,description,cover_url,start_date,end_date,event_time,city,state,location,formacoes_config,ingressos_config,audience_sales_enabled,seat_zones,seat_map_enabled,payment_sandbox,sessao_status,sessao_motivo,sessao_data_original,session_group_id,created_by,billing_plan';
+    const evCols = 'id,name,slug,description,cover_url,start_date,end_date,event_time,city,state,location,formacoes_config,ingressos_config,audience_sales_enabled,seat_zones,seat_map_enabled,payment_sandbox,sessao_status,sessao_motivo,sessao_data_original,session_group_id,created_by,billing_plan,info_config';
     const restUrl = `${SUPABASE_URL}/rest/v1/events?select=${evCols}&${filterCol}=eq.${encodeURIComponent(slug)}&limit=1`;
 
     const fetchRes = await fetch(restUrl, {
@@ -201,6 +201,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       session_group_id: string | null;
       created_by?: string | null;
       billing_plan?: string | null;
+      info_config?: { inscricoes_encerradas?: boolean } | null;
     }>;
 
     // `let` porque ?sessao= troca pelo evento da sessão; o `as` mantém o tipo sem undefined dentro dos callbacks.
@@ -320,7 +321,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const eventOver = isEventOver(ev);
-    const isRegistrationOpen = eventOver
+    // Evento só informativo (mesma flag de utils/eventInfo.ts; duplicada porque o bundle é isolado):
+    // sem inscrição, sem Offer e sem preço no HTML que os buscadores leem.
+    const salesClosed = ev.info_config?.inscricoes_encerradas === true;
+    const isRegistrationOpen = eventOver || salesClosed
       ? false
       : !prazoInscricao ||
         Date.now() <= new Date(prazoInscricao.includes('T') ? prazoInscricao : `${prazoInscricao}T23:59:59`).getTime();
@@ -332,6 +336,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? 'Sessão cancelada'
       : sessaoAdiada
         ? 'Sessão adiada'
+        : salesClosed && !eventOver
+        ? 'Inscrições encerradas'
         : ev.billing_plan === 'espetaculo'
           // Espetáculo não tem inscrição de festival: o status é de venda de ingresso, não de prazo de inscrição.
           ? (eventOver ? 'Evento encerrado' : ev.audience_sales_enabled ? 'Ingressos à venda' : 'Evento confirmado')
@@ -449,7 +455,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         availability: offerAvailability,
         url,
       }));
-    const allOffers = [...ticketOffers, ...workshopOffers];
+    const allOffers = salesClosed ? [] : [...ticketOffers, ...workshopOffers];
 
     const eventJsonLd = {
       '@context': 'https://schema.org',
@@ -493,7 +499,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       dateRange ? `Data: ${dateRange}` : null,
       sessionLabel && !multiSessions ? `Sessão: ${sessionLabel}` : null,
       locationParts.length > 0 ? `Local: ${locationParts.join(' — ')}` : null,
-      prazoInscricao ? `Inscrições até: ${prazoInscricao}` : null,
+      prazoInscricao && !salesClosed ? `Inscrições até: ${prazoInscricao}` : null,
       formacoesAtivas.length > 0 ? `Formações: ${formacoesAtivas.join(', ')}` : null,
       `Status: ${statusLabel}`,
       sessaoAdiada && ev.sessao_data_original ? `Data anterior: ${ev.sessao_data_original}` : null,
@@ -512,7 +518,7 @@ ${sessionsBody.map((x) => `  <li><a href="${esc(x.url)}">${esc(x.label)}</a></li
 <ul>
 ${workshops.map((w) => {
   const priceLabel = w.gratis_para_inscritos ? 'Grátis para inscritos' : (w.preco_padrao != null ? `R$ ${Number(w.preco_padrao).toFixed(2).replace('.', ',')}` : 'Consulte valores');
-  return `  <li>${esc(w.name)} — ${esc(priceLabel)}</li>`;
+  return salesClosed ? `  <li>${esc(w.name)}</li>` : `  <li>${esc(w.name)} — ${esc(priceLabel)}</li>`;
 }).join('\n')}
 </ul>`
       : '';
