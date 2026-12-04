@@ -22,6 +22,7 @@ import PaymentMethodPicker, { type PayMethod } from '../components/PaymentMethod
 import { computeQuantityDiscount, computeWorkshopCheckout, normalizeQuantityTiers } from '../supabase/functions/_shared/workshop-checkout';
 import { installmentConfigFor } from '../supabase/functions/_shared/installment-offer';
 import { isEventOver } from '../utils/eventStatus';
+import { isSalesClosed } from '../utils/eventInfo';
 import {
   Loader2, AlertCircle, ArrowLeft, ShieldCheck, User as UserIcon, Mail, Phone, FileText,
   Tag, X, Check, Ticket, Sparkles,
@@ -135,11 +136,15 @@ const CheckoutWorkshopPass: React.FC = () => {
 
         const { data: ev } = await supabase
           .from('events')
-          .select('start_date, end_date')
+          .select('start_date, end_date, info_config')
           .eq('id', p.event_id)
           .maybeSingle();
         if (isEventOver(ev)) {
           setError('Este evento já aconteceu. Vendas encerradas.');
+          return;
+        }
+        if (isSalesClosed(ev?.info_config)) {
+          setError('Inscrições e vendas encerradas para este evento.');
           return;
         }
 

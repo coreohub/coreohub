@@ -40,7 +40,7 @@ import MeiaVendasReport from '../components/MeiaVendasReport';
 import SessionStatusBanner from '../components/SessionStatusBanner';
 import { ticketCategory } from '../utils/meiaEntrada';
 import EventInfoSection from '../components/EventInfoSection';
-import { parseInfoConfig, hasInfoContent } from '../utils/eventInfo';
+import { parseInfoConfig, hasInfoContent, isSalesClosed } from '../utils/eventInfo';
 import { safeHttpUrl } from '../utils/safeUrl';
 
 /** Deriva nome do lote pelo índice/posição. Lote único → null (não mostra label).
@@ -670,6 +670,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
   // Evento já encerrado (dia inteiro, end_date/start_date 23:59:59) trava
   // TODAS as compras da vitrine — inscrição, ingresso e workshop/pass.
   const eventOver = isEventOver(event);
+  const salesClosed = isSalesClosed(event.info_config);
 
   // Evento tem inscrição competitiva (mostra) configurada? Camps/workshops
   // puros (ex: colônia de férias) não têm formações — sem isso, badge/CTA
@@ -695,7 +696,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
   // nunca desabilitava de fato).
   const isRegistrationOpen = (() => {
     if (!hasFormacoes) return false;
-    if (eventOver) return false;
+    if (eventOver || salesClosed) return false;
     const prazo = config?.prazo_inscricao;
     if (!prazo) return true;
     const deadline = new Date((prazo.includes('T') ? prazo : prazo + 'T23:59:59'));
@@ -1023,6 +1024,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
   const salesOpensAtIso = ((event as any)?.audience_sales_opens_at ?? null) as string | null;
   const salesOpensFuture = !!(event as any)?.audience_sales_enabled && !!salesOpensAtIso && new Date(salesOpensAtIso).getTime() > Date.now();
   const primaryCta = (() => {
+    if (salesClosed) return null;
     if (isRegistrationOpen) {
       return { kind: 'link' as const, to: `/festival/${slugOrId}/register`, label: 'Inscreva-se' };
     }
@@ -1333,6 +1335,13 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
           </div>
         )}
 
+        {salesClosed && !eventOver && (
+          <div role="status" className="bg-amber-500/10 border border-amber-500/30 rounded-2xl px-6 py-4 flex items-center gap-3">
+            <Clock size={20} className="text-amber-700 shrink-0" />
+            <p className="text-sm font-bold text-amber-700">Inscrições e vendas encerradas para este evento.</p>
+          </div>
+        )}
+
         {/* Info cards — Vagas/Inscrições até/Premiação/Documentos numa grade
             única responsiva, em vez de 2 seções separadas (Stats Row +
             Documentos) com layouts diferentes. Evita sobra grande de espaço
@@ -1346,7 +1355,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
             event.slots_limit
               ? { key: 'vagas', label: 'Vagas', value: String(event.slots_limit), icon: Star }
               : null,
-            formatDeadline(config?.prazo_inscricao)
+            !salesClosed && formatDeadline(config?.prazo_inscricao)
               ? { key: 'prazo', label: 'Inscrições até', value: formatDeadline(config?.prazo_inscricao), icon: Clock }
               : null,
             // Esconde premiação quando nenhum prêmio está habilitado
@@ -1641,7 +1650,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
             // Tier 1: se audience_sales_enabled = true, vendemos pela CoreoHub
             // (botão "Comprar" leva pra /checkout-ingresso). Senão, exibe só os
             // tipos como informativo (ou link externo legado se cadastrado).
-            const salesEnabled = !!event.audience_sales_enabled && event.sessao_status !== 'cancelada';
+            const salesEnabled = !salesClosed && !!event.audience_sales_enabled && event.sessao_status !== 'cancelada';
             // Quando sales habilitado, esconde tipos com preço 0 (não tem como
             // comprar) — produtor que quer cortesia/RSVP usa Tier 2 ou GRATUITO.
             // Quando sales desabilitado, mostra tudo (informativo).
@@ -2043,7 +2052,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
                   const isALaCarte = pass.selection_mode === 'a_la_carte';
                   // Tudo-ou-nada só se aplica ao pacote fechado — no modo à la
                   // carte cada aula esgota individualmente (checado no checkout).
-                  const blocked = eventOver || (!isALaCarte && pass.esgotado);
+                  const blocked = eventOver || salesClosed || (!isALaCarte && pass.esgotado);
                   return (
                   <button
                     key={pass.id}
@@ -2055,10 +2064,10 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest bg-brand-primary-strong text-white px-2.5 py-1 rounded-full">
                         <Ticket size={11} />{isALaCarte ? 'Single Class' : 'Pass'}
                       </span>
-                      {!isALaCarte && pass.esgotado && !eventOver && (
+                      {!isALaCarte && pass.esgotado && !eventOver && !salesClosed && (
                         <span className="text-[10px] font-black uppercase tracking-widest text-rose-700">Esgotado</span>
                       )}
-                      {eventOver && (
+                      {(eventOver || salesClosed) && (
                         <span className="text-[10px] font-black uppercase tracking-widest text-amber-700">Vendas encerradas</span>
                       )}
                     </div>
@@ -2131,6 +2140,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
                   <button
                     key={ws.id}
                     onClick={() => navigate(`/workshop/${ws.slug ?? ws.id}${discountToken ? `?discount_token=${discountToken}` : ''}`)}
+                    disabled={salesClosed}
                     className={
                       featured
                         ? 'text-left col-span-1 sm:col-span-2 lg:col-span-3 bg-gradient-to-br from-amber-400/15 via-yellow-300/5 to-amber-500/15 border-2 border-amber-400/60 hover:border-amber-300 rounded-2xl overflow-hidden transition-colors group relative shadow-[0_0_30px_-10px_rgba(251,191,36,0.4)]'
@@ -2195,7 +2205,10 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
                           })}
                         />
                       )}
-                      {loteAtivo?.proximo && (
+                      {salesClosed && (
+                        <p className="text-[10px] font-black uppercase tracking-widest text-amber-700">Inscrições encerradas</p>
+                      )}
+                      {!salesClosed && loteAtivo?.proximo && (
                         <p className="text-[10px] font-bold text-brand-primary-ink">
                           <AvisoViradaLote preco={loteAtivo.proximo.preco} dataVirada={loteAtivo.proximo.dataVirada} dias={loteAtivo.proximo.dias} formatPreco={n => `R$ ${formatPrecoBR(n)}`} />
                         </p>
@@ -2295,7 +2308,7 @@ const PublicEventPage = ({ forcedSlug }: { forcedSlug?: string } = {}) => {
         )}
 
         {/* CTA: com inscrição ('Pronto para dançar?') ou com workshops ('Ver workshops'). Evento só de ingresso não tem bloco. */}
-        {(hasFormacoes || hasWorkshopsSection) && (
+        {!salesClosed && (hasFormacoes || hasWorkshopsSection) && (
         <div className="bg-gradient-to-r from-[#ff0068]/20 to-transparent border border-[#ff0068]/20 rounded-[3rem] p-10 flex flex-col md:flex-row items-center justify-between gap-8">
           <div>
             <h3 className="text-3xl font-black uppercase tracking-tighter italic">

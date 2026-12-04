@@ -71,6 +71,11 @@ export function serializeInfoConfig(cfg: InfoConfig): InfoConfig | null {
   return { secoes, faq, pdvs };
 }
 
+/** Evento mantido na vitrine só como informação: sem inscrição nem venda (ligado direto no banco). */
+export function isSalesClosed(raw: unknown): boolean {
+  return (raw as { inscricoes_encerradas?: unknown } | null | undefined)?.inscricoes_encerradas === true;
+}
+
 export function hasInfoContent(cfg: InfoConfig): boolean {
   return INFO_SECTIONS.some(s => (cfg.secoes[s.key] ?? '').trim()) || cfg.faq.length > 0 || cfg.pdvs.length > 0;
 }

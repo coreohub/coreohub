@@ -7,6 +7,7 @@
  */
 
 import { getUfRule } from '../supabase/functions/_shared/uf-rules';
+import { isSalesClosed } from '../utils/eventInfo';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../services/supabase';
@@ -130,7 +131,7 @@ const PublicWorkshopPage: React.FC = () => {
         const filter = isUuid ? 'id' : 'slug';
         const { data: ws, error: wsErr } = await supabase
           .from('workshops')
-          .select('*, events(slug, name)')
+          .select('*, events(slug, name, info_config)')
           .eq(filter, idOrSlug)
           .eq('is_published', true)
           .maybeSingle();
@@ -220,7 +221,8 @@ const PublicWorkshopPage: React.FC = () => {
   const precoAtivo = stock?.active_lot_preco ?? workshop.preco_padrao;
   const precoCombo = stock?.active_lot_preco_combo ?? workshop.preco_inscritos_mostra;
   const lotEsgotado = Boolean(stock?.active_lot_esgotado || stock?.esgotado);
-  const podeComprar = !isExpired && !lotEsgotado && precoAtivo != null;
+  const salesClosed = isSalesClosed((workshop.events as any)?.info_config);
+  const podeComprar = !salesClosed && !isExpired && !lotEsgotado && precoAtivo != null;
 
   const restantes = stock?.active_lot_restantes ?? stock?.restantes;
 
@@ -426,7 +428,7 @@ const PublicWorkshopPage: React.FC = () => {
             onClick={() => navigate(`/checkout-workshop/${workshop.slug ?? workshop.id}${discountToken ? `?discount_token=${discountToken}` : ''}`)}
             className={`w-full items-center justify-center gap-2 rounded-xl bg-brand-primary-strong px-4 py-3 text-sm font-black uppercase tracking-widest text-white shadow-lg shadow-[#ff0068]/30 hover:bg-[#ff1a78] disabled:opacity-40 disabled:cursor-not-allowed transition ${podeComprar ? 'hidden sm:flex' : 'flex'}`}
           >
-            {podeComprar ? 'Comprar agora' : lotEsgotado ? 'Esgotado' : 'Indisponível'}
+            {podeComprar ? 'Comprar agora' : salesClosed ? 'Inscrições encerradas' : lotEsgotado ? 'Esgotado' : 'Indisponível'}
           </button>
         </div>
 
